@@ -35,19 +35,14 @@ test('npm artifact includes the Agent Plugins core and native runtimes but exclu
   for (const required of [
     'plugin.json',
     'server.js',
-    'mcp.json',
-    'mcp/server.js',
     'skills/ponytail-on-stimulants/SKILL.md',
     'pi-extension/index.js',
     'pi-extension/package.json',
     '.opencode/plugins/index.js',
-    'com.github.copilot/hooks/hooks.json',
     '.codex-plugin/plugin.json',
     'hooks/codex-hooks.json',
     'completion-gate/index.js',
     'completion-gate/persist.js',
-    '.omp-plugin/marketplace.json',
-    '.omp-plugin/plugin.json',
     'hooks/ponytail-on-stimulants-gate.js',
   ]) assert.ok(files.includes(required), `${required} missing from npm artifact`);
   assert.equal(files.some((file) => file.includes('/test/')), false);

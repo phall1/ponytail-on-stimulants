@@ -24,6 +24,8 @@ const EXECUTION_WORDS = /\b(add|address|build|change|complete|configure|create|d
 const INFORMATIONAL_ONLY = /^\s*(explain|how|what|when|where|which|who|why)\b/i;
 const TODO_PATTERN = /^\+[^+].*\b(TODO|FIXME|XXX|HACK)\b/im;
 const TODO_TEXT = /\b(TODO|FIXME|XXX|HACK)\b/i;
+const SHELL_TOOLS = /^(bash|shell|exec_command|run_terminal_cmd|terminal)$/;
+const VERIFY_COMMAND = /(^|[\s;&|(])(test|tests|check|lint|clippy|typecheck|tsc|mypy|ruff|pytest|vitest|jest|mocha|rspec|phpunit|just|make|nextest|(cargo|go|swift|dotnet|gradle|mvn|bun|npm|pnpm|yarn)\s+(run\s+)?(t|test|tests|check|clippy|vet|lint|build|nextest|typecheck))(\s|$)/i;
 
 function canonicalToolName(toolName) {
   return String(toolName || 'unknown').trim().toLowerCase() || 'unknown';
@@ -87,6 +89,7 @@ function createTurnState(prompt = '') {
     continuations: 0,
     toolCalls: 0,
     hadMutation: false,
+    verifiedSinceMutation: false,
     recentTools: [],
     pendingTools: new Map(),
     fingerprints: new Map(),
@@ -112,7 +115,10 @@ function recordToolCall(state, toolName, args, toolCallId) {
   state.recentTools.push(entry);
   if (state.recentTools.length > 20) state.recentTools.shift();
   if (toolCallId) state.pendingTools.set(toolCallId, { args, entry, fingerprint });
-  if (isMutationTool(name)) state.hadMutation = true;
+  if (isMutationTool(name)) {
+    state.hadMutation = true;
+    state.verifiedSinceMutation = false;
+  }
   state.fingerprints.set(fingerprint, (state.fingerprints.get(fingerprint) || 0) + 1);
   return fingerprint;
 }
@@ -136,6 +142,10 @@ function recordToolResult(state, toolName, args, isError, toolCallId) {
     return; // An observed result without a reliable outcome proves no success.
   }
   if (entry) entry.status = isError ? 'failed' : 'passed';
+  if (!isError && state.hadMutation && SHELL_TOOLS.test(canonicalToolName(toolName)) &&
+      VERIFY_COMMAND.test(String(resolvedArgs.command || resolvedArgs.cmd || ''))) {
+    state.verifiedSinceMutation = true;
+  }
   if (!isError) {
     state.unresolvedFailures.delete(fingerprint);
     return;
@@ -155,6 +165,7 @@ function summarizeTrackedEvidence(state) {
   return {
     acceptedExecution: state.acceptedExecution,
     hadMutation: state.hadMutation,
+    verifiedSinceMutation: state.verifiedSinceMutation,
     toolCalls: state.toolCalls,
     toolErrors: [...state.unresolvedFailures.values()].slice(-8),
     recentTools: state.recentTools.slice(-20),
@@ -251,15 +262,26 @@ function maxContinuations(mode) {
   return (MODE_POLICIES[mode] || MODE_POLICIES['full-send']).maxContinuations;
 }
 
+// What the evidence says is still open. A pass is spent only on a named gap.
+function completionGaps(tracked, git) {
+  const gaps = [];
+  if (tracked.hadMutation && !tracked.verifiedSinceMutation) gaps.push('files edited, no passing check ran after the last edit');
+  if ((tracked.toolErrors || []).length > 0) gaps.push('a failed command is unresolved');
+  if ((tracked.repeatedFailures || []).length > 0) gaps.push('the same command failed more than once');
+  if (git && git.diffCheckFailed) gaps.push('git diff --check fails');
+  if (git && (git.introducedTodos || []).length > 0) gaps.push('the diff introduces TODO/FIXME markers');
+  return gaps;
+}
+
+// Called twice: before git is read (tracked evidence only, a cheap pre-screen
+// that never rules out a git-only gap) and again with `git` for the decision.
 function shouldRunCompletionPass(mode, state, evidence = {}) {
   const maximum = maxContinuations(mode);
   if (!state || maximum === 0 || state.continuations >= maximum) return false;
   const tracked = evidence.tracked || summarizeTrackedEvidence(state);
-  // A dirty worktree may predate this turn; never treat it alone as agent work.
-  return Boolean(
-    tracked.hadMutation ||
-    (tracked.acceptedExecution && (tracked.toolCalls > 0 || (tracked.toolErrors || []).length > 0)),
-  );
+  if (mode === 'feral' && tracked.hadMutation) return true;
+  if (!evidence.git) return Boolean(tracked.hadMutation || (tracked.toolErrors || []).length > 0);
+  return completionGaps(tracked, evidence.git).length > 0;
 }
 
 function compactEvidence(evidence) {
@@ -280,16 +302,17 @@ function compactEvidence(evidence) {
 
 function buildContinuationPrompt({ mode, pass, maximum, evidence, jev }) {
   const compact = compactEvidence(evidence);
+  const gaps = completionGaps(evidence.tracked || {}, evidence.git);
   const lines = [
     `PONYTAIL ON STIMULANTS COMPLETION PASS ${pass}/${maximum} (${mode}).`,
-    'Do not merely reaffirm completion. Inspect the repository and finish any directly necessary or mechanically implied work.',
-    'Re-check callers and sibling paths, edge cases, generated/derived state, failed commands, relevant verification, the final diff, and accidental files.',
-    `Deterministic evidence: ${JSON.stringify(compact)}`,
+    gaps.length
+      ? `Open gaps: ${gaps.join('; ')}. Close each one now, or say concretely why it is not a gap.`
+      : 'No mechanical gap found. Re-check callers, sibling paths and the final diff once, then finish.',
+    `Evidence: ${JSON.stringify(compact)}`,
   ];
   if (jev && jev.verdict && jev.verdict !== 'unavailable') {
     lines.push(`Optional Jev judgment: ${JSON.stringify({ verdict: jev.verdict, answers: jev.answers })}`);
   }
-  lines.push('If everything is truly complete, state the concrete evidence briefly. Otherwise perform the remaining work now. Keep scope bounded.');
   return lines.join('\n');
 }
 
@@ -309,6 +332,7 @@ function serializeTurnState(state) {
     continuations: snapshot.continuations || 0,
     toolCalls: snapshot.toolCalls || 0,
     hadMutation: Boolean(snapshot.hadMutation),
+    verifiedSinceMutation: Boolean(snapshot.verifiedSinceMutation),
     recentTools: Array.isArray(snapshot.recentTools) ? snapshot.recentTools.slice(-20) : [],
     pendingTools: [...(snapshot.pendingTools || new Map()).entries()].map(([id, pending]) => [
       id,
@@ -342,6 +366,7 @@ function restoreTurnState(raw) {
   state.continuations = Number.isInteger(raw.continuations) && raw.continuations >= 0 ? raw.continuations : 0;
   state.toolCalls = Number.isInteger(raw.toolCalls) && raw.toolCalls >= 0 ? raw.toolCalls : 0;
   state.hadMutation = Boolean(raw.hadMutation);
+  state.verifiedSinceMutation = Boolean(raw.verifiedSinceMutation);
   state.recentTools = Array.isArray(raw.recentTools) ? raw.recentTools.slice(-20) : [];
   state.lastPrompt = typeof raw.lastPrompt === 'string' ? raw.lastPrompt : null;
   state.recapped = Boolean(raw.recapped);
@@ -398,6 +423,7 @@ async function runCompletionDecision({ mode, state, exec, cwd, jev = null }) {
   if (!shouldRunCompletionPass(mode, state, { tracked })) return null;
   const git = typeof exec === 'function' ? await collectGitEvidence(exec, cwd) : emptyGitEvidence();
   const evidence = { tracked, git };
+  if (!shouldRunCompletionPass(mode, state, evidence)) return null;
   const maximum = maxContinuations(mode);
   const prompt = buildContinuationPrompt({
     mode,
@@ -424,6 +450,7 @@ module.exports = {
   claimContinuation,
   collectGitEvidence,
   compactEvidence,
+  completionGaps,
   createSpawnExec,
   createTurnState,
   fingerprintTool,

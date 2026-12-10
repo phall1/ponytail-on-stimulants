@@ -62,7 +62,3 @@ test('uninstall regression suite never consumes ambient user-state paths', (t) =
   assert.equal(result.status, 0, result.stderr);
   for (const file of sentinels) assert.equal(fs.readFileSync(file, 'utf8'), 'sentinel');
 });
-
-test('Windsurf workspace rule explicitly opts into always-on activation', () => {
-  assert.match(fs.readFileSync(path.join(root, '.windsurf/rules/ponytail-on-stimulants.md'), 'utf8'), /^---\ntrigger: always_on\n---/);
-});

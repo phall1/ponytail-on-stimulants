@@ -9,13 +9,19 @@ const agents = read('AGENTS.md');
 const canonical = agents.replace(/\n\n\(Yes, this file applies[\s\S]*?\)$/, '').trim();
 const copies = [
   ['.cursor/rules/ponytail-on-stimulants.mdc', stripFrontmatter],
-  ['.windsurf/rules/ponytail-on-stimulants.md', stripFrontmatter],
-  ['.clinerules/ponytail-on-stimulants.md', (text) => text.trim()],
-  ['.agents/rules/ponytail-on-stimulants.md', (text) => text.trim()],
-  ['.qoder/rules/ponytail-on-stimulants.md', (text) => text.trim()],
-  ['.github/copilot-instructions.md', (text) => text.trim()],
-  ['.kiro/steering/ponytail-on-stimulants.md', stripFrontmatter],
 ];
+
+const write = process.argv.includes('--write');
+const frontmatter = (text) => (text.match(/^---\n[\s\S]*?\n---\n*/) || [''])[0];
+if (write) {
+  for (const [relative] of copies) {
+    const file = path.join(root, relative);
+    fs.writeFileSync(file, frontmatter(fs.readFileSync(file, 'utf8')) + canonical + '\n');
+  }
+  const skillFile = path.join(root, 'skills/ponytail-on-stimulants/SKILL.md');
+  const head = frontmatter(fs.readFileSync(skillFile, 'utf8'));
+  fs.writeFileSync(skillFile, `${head}${canonical}\n`);
+}
 
 let failed = false;
 for (const [relative, normalize] of copies) {
@@ -27,16 +33,19 @@ for (const [relative, normalize] of copies) {
 
 const invariants = [
   'Minimal architecture. Maximal execution.',
-  'mechanically implied work',
-  'Adversarial second pass',
-  'proportion to blast radius',
+  'mechanically implies',
+  'Done means proven',
   'input validation',
-  'prevents data loss',
+  'data-loss',
   'security',
   'accessibility',
-  'Unbounded persistence. Bounded scope.',
+  'bounded scope',
 ];
 const skill = read('skills/ponytail-on-stimulants/SKILL.md');
+if (stripFrontmatter(skill) !== canonical) {
+  console.error('skills/ponytail-on-stimulants/SKILL.md drifted from AGENTS.md');
+  failed = true;
+}
 for (const phrase of invariants) {
   for (const [label, text] of [['skills/ponytail-on-stimulants/SKILL.md', skill], ['AGENTS.md', agents]]) {
     if (!text.toLowerCase().includes(phrase.toLowerCase())) {

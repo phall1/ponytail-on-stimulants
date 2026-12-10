@@ -20,12 +20,7 @@ function files(directory = root) {
 test('public manifests use only the fork package identity', () => {
   for (const relative of [
     'package.json', 'plugin.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json',
-    '.devin-plugin/plugin.json', '.github/plugin/plugin.json', '.omp-plugin/plugin.json',
-    '.qoder-plugin/plugin.json',
     '.agents/plugins/marketplace.json', '.claude-plugin/marketplace.json',
-    '.omp-plugin/marketplace.json',
-    '.github/plugin/marketplace.json', '.grok-plugin/marketplace.json',
-    'gemini-extension.json',
   ]) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, relative), 'utf8'));
     assert.equal(manifest.name, 'ponytail-on-stimulants', relative);
@@ -33,10 +28,6 @@ test('public manifests use only the fork package identity', () => {
       assert.equal(plugin.name, 'ponytail-on-stimulants', `${relative} plugin identity`);
     }
   }
-  assert.match(
-    fs.readFileSync(path.join(root, 'plugin.yaml'), 'utf8'),
-    /^name:\s*ponytail-on-stimulants\s*$/m,
-  );
 });
 
 test('active source contains no duplicated fork name or upstream runtime namespace', () => {

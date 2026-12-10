@@ -361,6 +361,7 @@ export default function ponytailOnStimulantsExtension(pi, options = {}) {
     );
     if (ctx?.signal?.aborted || settlementIsStale(state, mode)) return true;
     const evidence = { tracked, git };
+    if (!shouldRunCompletionPass(mode, state, evidence)) return false;
     const jev = await judgeSettlement(state, mode, message, tracked, git);
     if (settlementIsStale(state, mode)) return true;
     const maximum = maxContinuations(mode);

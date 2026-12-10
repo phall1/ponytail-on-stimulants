@@ -148,8 +148,7 @@ test('sessionStart injects the default-level ruleset as additional_context and k
   const output = parse(run('ponytail-on-stimulants-activate.js', c.env, input));
   assert.deepEqual(Object.keys(output), ['additional_context']);
   assert.match(output.additional_context, /^PONYTAIL ON STIMULANTS ACTIVE — mode: feral/);
-  assert.match(output.additional_context, /aggressive reference search/, 'feral row must survive the mode filter');
-  assert.doesNotMatch(output.additional_context, /normal proportional verification/, 'focused row must be filtered out');
+  assert.match(output.additional_context, /Done means proven/);
   assert.doesNotMatch(output.additional_context, /STATUSLINE SETUP NEEDED/, 'Cursor has no Claude statusline to nudge about');
   assert.equal(fs.readFileSync(c.flag, 'utf8'), 'feral');
   assert.equal(fs.existsSync(path.join(c.home, '.claude')), false, 'Cursor state must not land in ~/.claude');

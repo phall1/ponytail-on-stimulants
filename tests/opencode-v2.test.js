@@ -69,8 +69,8 @@ test('V2 registers commands, skills, owned prompt sections and compaction rules'
   const h = await harness();
   try {
     assert.equal(plugin.id, 'ponytail-on-stimulants');
-    assert.equal(h.commands.size, 6);
-    assert.equal(h.skills.size, 6);
+    assert.equal(h.commands.size, 1);
+    assert.equal(h.skills.size, 1);
     for (const skill of h.skills.values()) {
       assert.ok(skill.description);
       assert.doesNotMatch(skill.content, /^---/);
@@ -94,7 +94,7 @@ test('V2 forwards command arguments literally and clears stale attachment offset
   const h = await harness();
   try {
     const prompt = { text: 'feature/$&-fix', files: [{ path: '/a.js', mention: { start: 1, end: 3 } }], skills: [{ name: 'x', mention: { start: 0, end: 1 } }] };
-    await h.commands.get('ponytail-on-stimulants-review').execute({ sessionID: 's', prompt, delivery: 'steer' });
+    await h.commands.get('ponytail-on-stimulants').execute({ sessionID: 's', prompt, delivery: 'steer' });
     assert.match(h.prompts[0].text, /feature\/\$&-fix/);
     assert.deepEqual(h.prompts[0].files, [{ path: '/a.js' }]);
     assert.deepEqual(h.prompts[0].skills, [{ name: 'x' }]);

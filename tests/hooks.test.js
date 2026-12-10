@@ -33,12 +33,11 @@ test('config accepts only canonical runtime modes', () => {
   assert.equal(config.normalizeMode('review'), null);
 });
 
-test('instruction builder filters mode-specific rows and uses fork identity', () => {
+test('instruction builder names the mode, carries the rule body and uses fork identity', () => {
   const output = instructions.getPonytailInstructions('focused');
   assert.match(output, /^PONYTAIL ON STIMULANTS ACTIVE — mode: focused/);
-  assert.match(output, /^\| \*\*focused\*\*/m);
-  assert.doesNotMatch(output, /^\| \*\*full-send\*\*/m);
-  assert.doesNotMatch(output, /^\| \*\*feral\*\*/m);
+  assert.match(output, /Done means proven/);
+  assert.doesNotMatch(output, /^---/m);
 });
 
 test('Claude activation writes fork-specific state and emits canonical default', () => {
@@ -78,7 +77,7 @@ test('mode tracker persists canonical mode, reports status, and turns off', () =
     let result = run('ponytail-on-stimulants-mode-tracker.js', { env, input: JSON.stringify({ prompt: '/ponytail-on-stimulants feral' }) });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^PONYTAIL ON STIMULANTS MODE CHANGED — mode: feral/);
-    assert.match(result.stdout, /^\| \*\*feral\*\*/m);
+    assert.match(result.stdout, /Done means proven/);
     const state = path.join(home, '.claude', '.ponytail-on-stimulants-active');
     assert.equal(fs.readFileSync(state, 'utf8'), 'feral');
     result = run('ponytail-on-stimulants-mode-tracker.js', { env, input: JSON.stringify({ prompt: '/ponytail-on-stimulants' }) });

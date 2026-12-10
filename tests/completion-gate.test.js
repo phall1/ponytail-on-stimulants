@@ -7,6 +7,7 @@ const {
   buildContinuationPrompt,
   claimContinuation,
   collectGitEvidence,
+  completionGaps,
   createSpawnExec,
   createTurnState,
   isContinuationPrompt,
@@ -328,4 +329,82 @@ test('Jev judge returns validated complete evidence without putting credentials 
   assert.equal(request.url, 'https://api.typesafe.ai/v1/systemone');
   assert.doesNotMatch(request.options.body, /secret|private task text|private assistant text/);
   assert.equal(request.options.headers.authorization, 'Bearer secret');
+});
+
+function ran(state, tool, args, failed = false) {
+  recordToolCall(state, tool, args);
+  recordToolResult(state, tool, args, failed);
+}
+
+test('an edit followed by a passing check spends no pass', () => {
+  const state = createTurnState('Fix the parser bug in this repo');
+  ran(state, 'edit', { path: 'parser.js' });
+  ran(state, 'bash', { command: 'cargo test -p parser' });
+  assert.equal(shouldRunCompletionPass('full-send', state, evidence(state)), false);
+  assert.deepEqual(completionGaps(summarizeTrackedEvidence(state), {}), []);
+});
+
+test('an edit after the last passing check reopens the gap', () => {
+  const state = createTurnState('Fix the parser bug in this repo');
+  ran(state, 'edit', { path: 'parser.js' });
+  ran(state, 'bash', { command: 'npm test' });
+  ran(state, 'edit', { path: 'parser.js' });
+  assert.equal(shouldRunCompletionPass('full-send', state, evidence(state)), true);
+  assert.match(completionGaps(summarizeTrackedEvidence(state), {})[0], /no passing check/);
+});
+
+test('a failed check does not count as verification and names itself in the prompt', () => {
+  const state = createTurnState('Fix the parser bug in this repo');
+  ran(state, 'edit', { path: 'parser.js' });
+  ran(state, 'bash', { command: 'npm test' }, true);
+  const runEvidence = evidence(state);
+  assert.equal(shouldRunCompletionPass('full-send', state, runEvidence), true);
+  assert.match(buildContinuationPrompt({ mode: 'full-send', pass: 1, maximum: 1, evidence: runEvidence }), /failed command is unresolved/);
+});
+
+test('a verified edit still gets a pass when the diff introduces a TODO', () => {
+  const state = createTurnState('Fix the parser bug in this repo');
+  ran(state, 'edit', { path: 'parser.js' });
+  ran(state, 'bash', { command: 'just check' });
+  assert.equal(shouldRunCompletionPass('full-send', state, evidence(state, { introducedTodos: ['TODO later'] })), true);
+});
+
+test('a non-check shell command does not count as verification', () => {
+  const state = createTurnState('Fix the parser bug in this repo');
+  ran(state, 'edit', { path: 'parser.js' });
+  ran(state, 'bash', { command: 'git status' });
+  assert.equal(shouldRunCompletionPass('full-send', state, evidence(state)), true);
+});
+
+test('feral keeps its pass after any mutation, verified or not', () => {
+  const state = createTurnState('Fix the parser bug in this repo');
+  ran(state, 'edit', { path: 'parser.js' });
+  ran(state, 'bash', { command: 'npm test' });
+  assert.equal(shouldRunCompletionPass('feral', state, evidence(state)), true);
+});
+
+test('runCompletionDecision skips a verified, clean turn', async () => {
+  const state = createTurnState('Fix the parser bug in this repo');
+  ran(state, 'edit', { path: 'parser.js' });
+  ran(state, 'bash', { command: 'npm test' });
+  const exec = async () => ({ code: 1, stdout: '', stderr: '' });
+  assert.equal(await runCompletionDecision({ mode: 'full-send', state, exec, cwd: process.cwd() }), null);
+  assert.equal(state.continuations, 0);
+});
+
+test('stale turn-state files are pruned on the next prompt', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { resetTurnState, turnStatePath } = require('../completion-gate/persist');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-prune-'));
+  const old = turnStatePath(dir, 'old');
+  const fresh = turnStatePath(dir, 'fresh');
+  fs.writeFileSync(old, '{}');
+  fs.writeFileSync(fresh, '{}');
+  const eightDays = (Date.now() - 8 * 24 * 3600 * 1000) / 1000;
+  fs.utimesSync(old, eightDays, eightDays);
+  resetTurnState(turnStatePath(dir, 'now'), 'go');
+  assert.equal(fs.existsSync(old), false);
+  assert.equal(fs.existsSync(fresh), true);
 });

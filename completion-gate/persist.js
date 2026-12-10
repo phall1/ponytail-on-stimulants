@@ -28,7 +28,20 @@ function saveTurnState(file, state) {
   fs.writeFileSync(file, JSON.stringify(serializeTurnState(state)));
 }
 
+const STALE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function pruneStaleTurnFiles(stateDir, now = Date.now()) {
+  for (const file of listTurnStateFiles(stateDir)) {
+    try {
+      if (now - fs.statSync(file).mtimeMs > STALE_MS) fs.unlinkSync(file);
+    } catch (_) {
+      // best-effort
+    }
+  }
+}
+
 function resetTurnState(file, prompt) {
+  pruneStaleTurnFiles(path.dirname(file));
   const state = createTurnState(prompt);
   saveTurnState(file, state);
   return state;
@@ -48,6 +61,7 @@ module.exports = {
   TURN_PREFIX,
   listTurnStateFiles,
   loadTurnState,
+  pruneStaleTurnFiles,
   resetTurnState,
   saveTurnState,
   safeSessionId,

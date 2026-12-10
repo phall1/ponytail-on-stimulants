@@ -47,8 +47,6 @@ function launchers() {
   const commands = [];
   for (const [name, envKey] of [
     ['claude-codex', 'CLAUDE_PLUGIN_ROOT'],
-    ['copilot', 'PLUGIN_ROOT'],
-    ['qoder', 'QODER_PLUGIN_ROOT'],
   ]) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, `hooks/${name}-hooks.json`), 'utf8'));
     for (const [event, entries] of Object.entries(manifest.hooks)) {
@@ -83,7 +81,7 @@ function shellRun(command, env, cwd, input = '') {
   });
 }
 
-test('all fork launchers keep plugin roots out of shell text, including gate and Qoder', () => {
+test('all fork launchers keep plugin roots out of shell text, including the gate', () => {
   const commands = launchers();
   assert.equal(commands.filter(c => c.event === 'Stop').length, 2);
   for (const { command, envKey, field } of commands) {
@@ -153,22 +151,6 @@ test('host textual substitution cannot execute dollars, backticks, or quotes in 
     for (const marker of ['DOLLAR_MARKER', 'BACKTICK_MARKER', 'QUOTE_MARKER']) {
       assert.equal(fs.existsSync(path.join(f.dir, marker)), false, command);
     }
-  }
-});
-
-test('Copilot POSIX launcher tolerates missing Node but shared Stop preserves failures', {
-  skip: process.platform === 'win32' && 'requires a POSIX shell',
-}, t => {
-  const f = fixture(t);
-  for (const launcher of launchers()) {
-    if (launcher.field === 'bash') {
-      const result = shellRun(launcher.command, { ...f.env, PATH: '', PLUGIN_ROOT: root }, f.dir);
-      assert.equal(result.status, 0, result.stderr);
-    } else if (launcher.event === 'Stop') {
-      const result = shellRun(launcher.command, { ...f.env, PATH: '', CLAUDE_PLUGIN_ROOT: root }, f.dir);
-      assert.notEqual(result.status, 0, 'Stop must not blanket-mask failures');
-    }
-    if (launcher.field === 'powershell') assert.match(launcher.command, /^if \(Get-Command node -ErrorAction SilentlyContinue\)/);
   }
 });
 
@@ -350,24 +332,6 @@ test('off activation is silent for every host and preserves turn state', t => {
   }
 });
 
-test('Qoder bare and status commands emit one JSON ruleset or explicit off report', t => {
-  const f = fixture(t);
-  const env = { ...f.env, QODER_SESSION_ID: 'safety' };
-  const file = path.join(f.dir, '.qoder', stateFile);
-  for (const mode of ['focused', 'full-send', 'feral', 'off']) {
-    for (const command of ['/ponytail-on-stimulants', '/ponytail-on-stimulants:ponytail-on-stimulants']) {
-      for (const suffix of ['', ' status']) {
-        fs.writeFileSync(file, mode);
-        const output = JSON.parse(checked(run(tracker, env, JSON.stringify({ prompt: command + suffix }))));
-        assert.equal(output.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
-        assert.equal(output.hookSpecificOutput.additionalContext, mode === 'off'
-          ? 'PONYTAIL ON STIMULANTS ACTIVE — mode: off' : getPonytailInstructions(mode));
-        assert.equal(fs.readFileSync(file, 'utf8'), mode);
-      }
-    }
-  }
-});
-
 test('QODER_CONFIG_DIR controls activation, tracking and subagent mode state', t => {
   const f = fixture(t);
   const custom = path.join(f.dir, 'custom qoder');
@@ -407,39 +371,6 @@ test('Codex context envelopes never emit warning-style systemMessage', t => {
     env, encoding: 'utf8', timeout: 4000,
   }));
   assert.deepEqual(JSON.parse(empty), {});
-});
-
-test('Qoder plugin environment markers detect the host without overriding Copilot or Codex', t => {
-  const f = fixture(t);
-  const code = `const r = require(${JSON.stringify(runtime)}); process.stdout.write(JSON.stringify({isQoder:r.isQoder,isCopilot:r.isCopilot,isCodex:r.isCodex,stateDir:r.stateDir}));`;
-  for (const key of ['QODER_SESSION_ID', 'QODER_PLUGIN_ROOT', 'QODER_PLUGIN_DATA']) {
-    const env = { ...f.env, [key]: key === 'QODER_PLUGIN_ROOT' ? root : 'safety' };
-    for (const [extra, expected] of [
-      [{}, { isQoder: true, isCopilot: false, isCodex: false, stateDir: path.join(f.dir, '.qoder') }],
-      [{ PLUGIN_DATA: f.codex }, { isQoder: false, isCopilot: false, isCodex: true, stateDir: f.codex }],
-      [{ COPILOT_PLUGIN_DATA: f.copilot, PLUGIN_DATA: f.codex }, { isQoder: false, isCopilot: true, isCodex: false, stateDir: f.copilot }],
-    ]) {
-      const result = spawnSync(process.execPath, ['-e', code], { env: { ...env, ...extra }, encoding: 'utf8', timeout: 4000 });
-      assert.deepEqual(JSON.parse(checked(result)), expected);
-    }
-  }
-});
-
-test('Qoder uses documented SubagentStart and root-only launch emits SubagentStart context', t => {
-  const f = fixture(t);
-  const config = JSON.parse(fs.readFileSync(path.join(root, 'hooks/qoder-hooks.json'), 'utf8'));
-  assert.equal(config.hooks.PreToolUse, undefined);
-  assert.ok(Array.isArray(config.hooks.SubagentStart));
-  assert.equal(config.hooks.SubagentStart[0].matcher, undefined);
-  const command = config.hooks.SubagentStart[0].hooks[0].command;
-  const code = command.match(/node -e "([^"]+)"/)[1];
-  const result = spawnSync(process.execPath, ['-e', code], {
-    env: { ...f.env, QODER_PLUGIN_ROOT: root }, input: JSON.stringify({ agent_type: 'general' }),
-    encoding: 'utf8', timeout: 4000,
-  });
-  const output = JSON.parse(checked(result));
-  assert.equal(output.hookSpecificOutput.hookEventName, 'SubagentStart');
-  assert.equal(output.hookSpecificOutput.additionalContext, getPonytailInstructions('feral'));
 });
 
 test('Cursor prompt acknowledgments contain only continue and selected mode restores on sessionStart', t => {

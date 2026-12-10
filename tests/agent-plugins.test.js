@@ -10,7 +10,6 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const fixtures = path.join(__dirname, 'fixtures', 'agent-plugins', '1.0.0');
 const pluginSchema = readJson(path.join(fixtures, 'plugin.schema.json'));
-const mcpSchema = readJson(path.join(fixtures, 'mcp.schema.json'));
 
 function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -76,24 +75,19 @@ function frontmatter(skillFile) {
 
 test('vendored Agent Plugins v1.0.0 schemas are the official immutable files', () => {
   assert.equal(pluginSchema.$id, 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json');
-  assert.equal(mcpSchema.$id, 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json');
   const digest = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   assert.equal(digest(path.join(fixtures, 'plugin.schema.json')), '0a4aad95ce337878ad38802ebf0daa3fde76abe3f65400c86bcbb1ec0b3ab883');
-  assert.equal(digest(path.join(fixtures, 'mcp.schema.json')), '6539175bfcdf43085855183e86da40ea94b166547a72b47ae9a0a390516d3acb');
 });
 
-test('canonical plugin and MCP manifests conform to the official closed schemas', () => {
+test('canonical plugin manifest conforms to the official closed schemas', () => {
   const plugin = readJson(path.join(root, 'plugin.json'));
-  const mcp = readJson(path.join(root, 'mcp.json'));
   assert.deepEqual(validate(plugin, pluginSchema, pluginSchema), []);
-  assert.deepEqual(validate(mcp, mcpSchema, mcpSchema), []);
   assert.equal(plugin.version, require('../package.json').version);
   assert.equal(plugin.name, 'ponytail-on-stimulants');
 });
 
-test('schema validator rejects closed-manifest and MCP mutations', () => {
+test('schema validator rejects closed-manifest mutations', () => {
   const plugin = readJson(path.join(root, 'plugin.json'));
-  const mcp = readJson(path.join(root, 'mcp.json'));
   const clone = (value) => JSON.parse(JSON.stringify(value));
 
   const unknownPluginField = clone(plugin);
@@ -103,16 +97,6 @@ test('schema validator rejects closed-manifest and MCP mutations', () => {
   const missingName = clone(plugin);
   delete missingName.name;
   assert.notDeepEqual(validate(missingName, pluginSchema, pluginSchema), []);
-
-  const missingCommand = clone(mcp);
-  delete missingCommand.mcpServers['ponytail-on-stimulants'].command;
-  assert.notDeepEqual(validate(missingCommand, mcpSchema, mcpSchema), []);
-
-  for (const reserved of ['PLUGIN_ROOT', 'PLUGIN_DATA']) {
-    const reservedEnvironment = clone(mcp);
-    reservedEnvironment.mcpServers['ponytail-on-stimulants'].env = { [reserved]: 'forbidden' };
-    assert.notDeepEqual(validate(reservedEnvironment, mcpSchema, mcpSchema), []);
-  }
 });
 
 test('portable components use the v1 fixed layout and exact skill names', () => {
@@ -122,14 +106,7 @@ test('portable components use the v1 fixed layout and exact skill names', () => 
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
-  assert.deepEqual(directories, [
-    'ponytail-on-stimulants',
-    'ponytail-on-stimulants-audit',
-    'ponytail-on-stimulants-debt',
-    'ponytail-on-stimulants-gain',
-    'ponytail-on-stimulants-help',
-    'ponytail-on-stimulants-review',
-  ]);
+  assert.deepEqual(directories, ['ponytail-on-stimulants']);
   for (const directory of directories) {
     assert.match(directory, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     const skillFile = path.join(skillsRoot, directory, 'SKILL.md');
@@ -139,10 +116,4 @@ test('portable components use the v1 fixed layout and exact skill names', () => 
     assert.equal(metadata.name, directory, `${directory} frontmatter name`);
     assert.ok(metadata.description, `${directory} description`);
   }
-
-  const mcp = readJson(path.join(root, 'mcp.json'));
-  const server = mcp.mcpServers['ponytail-on-stimulants'];
-  assert.equal(server.command, 'node');
-  assert.deepEqual(server.args, ['${PLUGIN_ROOT}/mcp/server.js']);
-  assert.ok(fs.statSync(path.join(root, 'mcp', 'server.js')).isFile());
 });

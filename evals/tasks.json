@@ -1,0 +1,41 @@
+[
+  {
+    "id": "plugin-cancel",
+    "repo": "no-phux/phux",
+    "base": "e68be75f3^",
+    "fix": "e68be75f3",
+    "source": "no-phux/phux #3373 (fix(plugin): record a cancelled action as cancelled, not failed)",
+    "prompt": "In crates/phux-plugin, an action that is cancelled while its exchange (the closure handed to `supervise` in src/supervision.rs) is mid-flight can come back recorded as a failure instead of as cancelled. The exchange watches the same cancel signal as the supervisor, so when it sees the cancel first and returns an error, that error wins. Cancelling and failing in the same poll must end as SessionOutcome::Cancelled. Fix it, add a regression test in src/supervision/tests.rs, and prove it with the crate's tests.",
+    "hidden": [
+      "crates/phux-plugin/src/supervision/tests.rs"
+    ],
+    "check": "cargo test -p phux-plugin --lib supervision",
+    "setup": "true"
+  },
+  {
+    "id": "metadata-cap",
+    "repo": "no-phux/phux",
+    "base": "453afac7e^",
+    "fix": "453afac7e",
+    "source": "no-phux/phux #3355 / issue #3326 (client watch metadata on 2,048 panes, not about 100)",
+    "prompt": "Issue: past about 100 panes in a session the TUI stops showing agent state, unseen marks and notes for new panes, with no error. The server caps metadata subscriptions per connection at 512 and a refused subscribe has no reply frame. The TUI watches five keys per pane (agent, occupant, note, notify, unseen) plus a few global keys; rune watches seven or eight per pane. A client watching 150 panes must hear changes on the last pane, and a client watching 2,048 panes must work. Find the cap in crates/phux-server, fix it, add a test, and prove it with the crate's tests.",
+    "hidden": [
+      "crates/phux-server/src/state/tests/metadata.rs"
+    ],
+    "check": "cargo test -p phux-server --lib state::tests::metadata",
+    "setup": "true"
+  },
+  {
+    "id": "commit-msg-lint",
+    "repo": "no-phux/phux",
+    "base": "be245821d^",
+    "fix": "be245821d",
+    "source": "no-phux/phux be245821d (enforce failure modes as tests: commit-msg lint)",
+    "prompt": "tools/src/policy/commit-msg.ts lints commit messages. Extend `commitMsgProblems` so that: (1) git scissors lines (`# ------------------------ >8 ------------------------`) and everything after them are ignored, and comment lines right after the header are skipped; (2) an empty scope `fix(): a` or `fix( ): a` gives exactly [\"scope must not be empty\"]; (3) a scope with whitespace `fix(my scope): a` gives exactly [\"scope `my scope` must not contain whitespace\"]; (4) a body or footer line directly after the header with no blank line gives exactly [\"body and footer must be separated from the header by a blank line\"], also when a comment line sits between; (5) CRLF line endings behave exactly like LF: `fix(cli): ok\\r\\n\\r\\nBody\\r\\n` has no problems and `fix(cli): ok.\\r\\n` gives [\"subject must not end with a period\"]. Add tests to tools/src/policy/commit-msg.test.ts and prove with `cd tools && bun test src/policy/commit-msg.test.ts`.",
+    "hidden": [
+      "tools/src/policy/commit-msg.test.ts"
+    ],
+    "check": "cd tools && bun test src/policy/commit-msg.test.ts",
+    "setup": "cd tools && bun install --frozen-lockfile"
+  }
+]
