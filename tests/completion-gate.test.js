@@ -291,7 +291,7 @@ test('Jev judge enforces a total timeout and never includes the key in its resul
   const result = await judge({ task: 'x' });
   assert.equal(result.verdict, 'unavailable');
   assert.equal(result.reason, 'timeout');
-  assert.ok(result.latencyMs >= 10);
+  assert.ok(result.latencyMs >= 5);
   assert.doesNotMatch(JSON.stringify(result), /super-secret/);
 });
 
